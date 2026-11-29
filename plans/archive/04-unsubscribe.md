@@ -1,5 +1,7 @@
 # Google MCP — Unsubscribe Plan
 
+**Status: done (0.5.0, 2026-10-28).**
+
 ## Goal
 
 Let an agent find bulk senders, report how each one can be unsubscribed, and unsubscribe from the ones the user approves. Only future mail matters: no archive, delete, labels, or filters. No new OAuth scopes.

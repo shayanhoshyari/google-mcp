@@ -1,5 +1,7 @@
 # Google MCP — Drive Plan
 
+**Status: done (0.2.0, 2026-10-04).**
+
 ## Goal
 
 Add Google Drive to the existing local MCP: search, inspect, and download anything in the user's Drive, and upload or update only files the app itself created. Keep the existing auth, API helper, packaging, and install flow; Drive is a new module beside `gmail.py` and `calendar.py`. Also consolidate the design docs into one root `DESIGN.md`.

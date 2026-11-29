@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0 - 2026-11-29
+
+- New Sheets tools: `get_spreadsheet` (tabs and grid sizes), `read_range` (as shown, formulas, or raw values; 10,000-cell cap) on any Sheet the user can see, and `write_range` (as if typed, so formulas and dates work) on Sheets the app created. A write past a tab's grid adds the rows or columns first. No new scopes; enable the Google Sheets API in the Cloud project once.
+- `update_file` takes `name` to rename an app-created file, with or without new contents; `path` is now optional.
+- The two app folders are created as `Agent uploads (don't edit)` (was `mcp_default`) and `Repo files (don't edit)` (was `google_mcp_files`), to say they are link targets, not working folders. Both are found by ID and marker, so existing folders keep working under any name.
+
 ## 0.6.0 - 2026-11-16
 
 - New `google-mcp files init|status|pull|push`: keep folders of binaries in Drive, tracked in git by a sorted `files.toml` manifest. Blobs go to an app-created `google_mcp_files` folder, are found by a `sha256` app property, and are never updated or deleted. No new scopes.

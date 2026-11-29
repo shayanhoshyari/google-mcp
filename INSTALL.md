@@ -5,7 +5,7 @@
 You need your own Google Cloud OAuth client. This works with a personal `@gmail.com` account and does not require Google Workspace Developer Preview access.
 
 1. Open [Google Cloud Console](https://console.cloud.google.com/) and create or select a project.
-2. In **APIs & Services → Library**, enable **Gmail API**, **Google Calendar API**, and **Google Drive API**.
+2. In **APIs & Services → Library**, enable **Gmail API**, **Google Calendar API**, **Google Drive API**, and **Google Sheets API**. The Sheets API needs no extra scope; until it is enabled, the Sheets tools say so.
 3. Open **Google Auth Platform** (or **APIs & Services → OAuth consent screen**, depending on the current Console UI).
 4. Configure the app for **External** users and leave it in **Testing** mode. Add your personal Gmail address under **Test users**.
 5. Add these scopes to the consent configuration (what each is for: [DESIGN.md](DESIGN.md#4-oauth-scopes)):
@@ -48,7 +48,7 @@ Re-run `make install`. OAuth files live under `~/.claude/google_mcp/config/`, be
 
 - OAuth client: `~/.claude/google_mcp/config/client_secrets.json`
 - OAuth state and refresh token: `~/.claude/google_mcp/config/state.json`
-- Drive folder IDs (`mcp_default`, `google_mcp_files`): `~/.claude/google_mcp/config/drive.json`
+- Drive folder IDs (`Agent uploads (don't edit)`, `Repo files (don't edit)`): `~/.claude/google_mcp/config/drive.json`
 - Standalone environment: `~/.claude/google_mcp/venv/`
 
 The config directory and files are created with restrictive permissions.

@@ -26,10 +26,10 @@ SHEET_MIME = NATIVE_PREFIX + "spreadsheet"
 MARKER_KEY = "google_mcp"
 CREATED_MARKER = "created"
 DEFAULT_FOLDER_MARKER = "default_folder"
-DEFAULT_FOLDER_NAME = "mcp_default"
+DEFAULT_FOLDER_NAME = "Agent uploads (don't edit)"
 DEFAULT_FOLDER_KEY = "default_folder_id"
 FILES_FOLDER_MARKER = "files_folder"
-FILES_FOLDER_NAME = "google_mcp_files"
+FILES_FOLDER_NAME = "Repo files (don't edit)"
 FILES_FOLDER_KEY = "files_folder_id"
 SHA256_KEY = "sha256"
 
@@ -298,14 +298,14 @@ def _app_folder(name: str, marker: str, key: str) -> str:
 
 
 def _default_folder() -> str:
-    """Return the ID of the app-created mcp_default folder, finding or creating it as needed."""
+    """Return the ID of the app-created Agent uploads (don't edit) folder, finding or creating it as needed."""
     return _app_folder(DEFAULT_FOLDER_NAME, DEFAULT_FOLDER_MARKER, DEFAULT_FOLDER_KEY)
 
 
 def upload_file(
     path: str, folder_id: str | None = None, name: str | None = None, convert: bool = False
 ) -> dict[str, Any]:
-    """Create a new Drive file from a local file, by default in the app-created mcp_default folder."""
+    """Create a new Drive file from a local file, by default in the app-created Agent uploads (don't edit) folder."""
     if not isinstance(convert, bool):
         raise ValueError("convert must be a boolean")
     source = local_files.local_file(path, MAX_UPLOAD_BYTES)
@@ -339,13 +339,26 @@ def upload_file(
     return _file(created)
 
 
-def update_file(file_id: str, path: str) -> dict[str, Any]:
-    """Replace the contents of a file the app created, keeping its ID, link, and revision history."""
-    file_id = require_text(file_id, "file_id")
-    source = local_files.local_file(path, MAX_UPLOAD_BYTES)
+def require_app_file(file_id: str) -> dict[str, Any]:
+    """Return a file's raw metadata, refusing before any write a file the app did not create."""
     current = _metadata(file_id)
     if not _file(current).get("created_by_app"):
         raise ValueError(f"{APP_ONLY} '{current.get('name') or file_id}' was not created by this app.")
+    return current
+
+
+def update_file(file_id: str, path: str | None = None, name: str | None = None) -> dict[str, Any]:
+    """Replace the contents of a file the app created and/or rename it, keeping its ID, link, and revision history."""
+    file_id = require_text(file_id, "file_id")
+    if path is None and name is None:
+        raise ValueError("update_file needs path (new contents), name (new name), or both")
+    new_name = require_text(name, "name") if name is not None else None
+    source = local_files.local_file(path, MAX_UPLOAD_BYTES) if path is not None else None
+    current = require_app_file(file_id)
+    metadata: dict[str, Any] = {"name": new_name} if new_name else {}
+    if source is None:
+        with _mapped(write=True):
+            return _file(request("PATCH", _file_url(file_id), params={"fields": FILE_FIELDS}, json_body=metadata))
     native = str(current.get("mimeType") or "").startswith(NATIVE_PREFIX)
     try:
         with _mapped(write=True):
@@ -354,7 +367,7 @@ def update_file(file_id: str, path: str) -> dict[str, Any]:
                 f"{UPLOAD_URL}/files/{quote(file_id, safe='')}",
                 source,
                 params={"uploadType": "resumable", "fields": FILE_FIELDS},
-                metadata={},
+                metadata=metadata,
                 content_type=local_files.content_type(source),
             )
     except GoogleAPIError as exc:
@@ -370,7 +383,7 @@ def update_file(file_id: str, path: str) -> dict[str, Any]:
 
 
 def files_folder() -> str:
-    """Return the ID of the app-created google_mcp_files folder, finding or creating it as needed."""
+    """Return the ID of the app-created Repo files (don't edit) folder, finding or creating it as needed."""
     with _mapped(write=True):
         return _app_folder(FILES_FOLDER_NAME, FILES_FOLDER_MARKER, FILES_FOLDER_KEY)
 

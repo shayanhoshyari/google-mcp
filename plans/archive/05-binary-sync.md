@@ -1,5 +1,7 @@
 # Google MCP — Binary Sync Plan
 
+**Status: done (0.6.0, 2026-11-16).**
+
 ## Goal
 
 Keep binary files that code needs on disk (assets, data, model files) out of a git repository, stored in the user's Drive, and get them back on any checkout with one command. The repository tracks only a small text manifest per folder of binaries. This is a CLI on the existing `google-mcp` entry point, not an MCP tool: it is run from a shell, by a person or an agent, in the repository it works on. It reuses the existing auth, Drive helpers, and scopes; no new scopes.

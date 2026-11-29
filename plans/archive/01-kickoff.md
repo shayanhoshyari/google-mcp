@@ -1,5 +1,7 @@
 # Google MCP — Kickoff Plan
 
+**Status: done (0.1.0, 2026-09-27).**
+
 ## Goal
 
 Create an original, local MCP server for a personal Google account, following the structure and design-first workflow of `agents/mcp/microsoft_agent_v2`. Use the `aaronsb/google-workspace-mcp` repository as a reference for setup and behavior only; use Google's API and OAuth documentation as the source of truth. Do not copy its implementation.

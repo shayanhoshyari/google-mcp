@@ -1,5 +1,7 @@
 # Google MCP — Gmail Drafts Plan
 
+**Status: done (phase 1 in 0.3.0, attachments in 0.4.0, 2026-10-22).**
+
 Phase 1 (drafts, plain text, no attachments) shipped in 0.3.0; `DESIGN.md` describes it as built. Phase 2 (attachments) is at the end of this file.
 
 ## Goal
