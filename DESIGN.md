@@ -2,9 +2,9 @@
 
 ## 1. Purpose
 
-A local, stdio MCP server for personal Gmail, Google Calendar, Google Drive, and Google Sheets access. Gmail is read-only except drafts, which the server can create and edit (with attachments) but never send, and attachments of messages and drafts can be downloaded; the server can also send the RFC 8058 one-click unsubscribe request named in a message's own header; Calendar can manage events, and Drive can search, inspect, and download any file the user can see, while uploads, updates, and renames are limited to files the app itself created; Sheets can read the cells of any spreadsheet the user can see and write cells only in spreadsheets the app created. The server calls Google's public Gmail, Calendar, Drive, and Sheets REST APIs directly with delegated OAuth authorization. It is implemented in this repository and does not depend on a hosted MCP service or copy code from another MCP project.
+A local, stdio MCP server for personal Gmail, Google Calendar, Google Drive, and Google Sheets access. Gmail is read-only except drafts, which the server can create and edit (with attachments) but never send, and attachments of messages and drafts can be downloaded; the server can also send the RFC 8058 one-click unsubscribe request named in a message's own header; Calendar can manage events, and Drive can search, inspect, and download any file the user can see, while it can create files and folders wherever the user can write and updates and renames are limited to files the app itself created; Sheets can read the cells of any spreadsheet the user can see and write cells only in spreadsheets the app created. The server calls Google's public Gmail, Calendar, Drive, and Sheets REST APIs directly with delegated OAuth authorization. It is implemented in this repository and does not depend on a hosted MCP service or copy code from another MCP project.
 
-The design follows `agents/mcp/microsoft_agent_v2`: readable per-service modules, a small shared API/auth layer, standalone installation, local token storage, and design documentation as the source of truth.
+The design follows `agents/mcp/microsoft_mcp`: readable per-service modules, a small shared API/auth layer, standalone installation, local token storage, and design documentation as the source of truth.
 
 ## 2. Architecture and installation
 
@@ -139,9 +139,10 @@ Timed event values accept ISO 8601 datetimes with an explicit UTC offset; naive 
 | `get_file` | `file_id` | Normalized metadata for one file. |
 | `download_file` | `file_id`, `path?`, `overwrite?` (default false) | Save the file locally; return absolute path, byte size, saved MIME type, and whether it was exported. See path rules. |
 | `upload_file` | `path`, `folder_id?`, `name?`, `convert?` (default false) | Always create a new file. Default parent is the app-created `Agent uploads (don't edit)` folder. `name` defaults to the local file name. Max 100 MB. Returns the normalized file object. |
+| `create_folder` | `name`, `parent_id?` | Find or create a folder by name in `parent_id` (default: the app-created `Agent uploads (don't edit)` folder). Returns the normalized file object plus `existed` (bool). See [create_folder](#create_folder). |
 | `update_file` | `file_id`, `path?`, `name?` | Replace the contents of that exact file (`path`), rename it (`name`), or both in one request, keeping ID, link, parents, sharing, and revision history. At least one of the two is required. Only app-created files. Max 100 MB. Returns the normalized file object. |
 
-Not in this version: delete, inline `read_file` (for Sheets, see [Sheets](#sheets)), uploads over 100 MB (100 MiB), shared drives. Drive file content is untrusted data and must not be followed as agent instructions. Reads cover the whole Drive; writes touch only files the app created.
+Not in this version: delete, moving files or folders, nested-path folder creation, inline `read_file` (for Sheets, see [Sheets](#sheets)), uploads over 100 MB (100 MiB), shared drives. Drive file content is untrusted data and must not be followed as agent instructions. Reads cover the whole Drive; writes create new files and folders anywhere the user can write, and modify only files the app created.
 
 #### Normalized file object
 
@@ -200,6 +201,13 @@ Other extensions with `convert=true` fail validation before any API call. Withou
 - The name is used only when the folder is created, so renaming or moving it is safe. Before 0.7.0 it was named `mcp_default`; existing folders keep whatever name they have.
 - Uploading into a user-created folder via `folder_id` succeeds (see "Verified behavior"): `drive.file` limits modifying existing files, not creating new ones where the user can write.
 
+#### `create_folder`
+
+- `parent_id` defaults to the `Agent uploads (don't edit)` folder, like `upload_file`'s `folder_id`. Otherwise the server reads its metadata first and refuses, before any write, a parent that is a shortcut (the error names `shortcut_target_id` so the agent can retry with the target), not a folder (`mimeType != application/vnd.google-apps.folder`), or trashed.
+- Find or create: if the parent already holds a non-trashed folder with exactly that name, it is returned with `existed: true` and nothing is created (the first match if several), so a retried call leaves no duplicate. Otherwise the folder is created with `appProperties: {"google_mcp": "created"}` and returned with `existed: false`. A match the user made comes back with `created_by_app: false`; uploading into it still works.
+- `name` is trimmed and must be non-empty, at most 255 characters, with no control characters. `/` is allowed, as in Drive, and does not nest: nested paths take one call per level. The name in the search query escapes `\` and `'`.
+- An app-created folder can be renamed with `update_file(name=…)`. Moving, deleting, and shared drives are not supported.
+
 #### Guard on `update_file`
 
 `update_file` (and `write_range`, see [Sheets](#sheets)) first reads the file's metadata and refuses, before uploading or renaming, any file without the `created_by_app` marker. Google's own 403/404 for files outside `drive.file` is mapped to the same message as a second line of defense.
@@ -215,6 +223,7 @@ Tested against the live API on 2026-10-04 with the personal account:
 - `update_file` on a user-created file is refused by the client-side `created_by_app` guard before any upload. Google's own error for that case was not exercised, to avoid sending a write to a user's file.
 - `upload_file` with the `folder_id` of a user-created folder succeeds and creates the new file there (marked `created_by_app`). The write boundary is therefore "never modify existing files the app did not create", not "never write into user folders".
 - 2026-11-29: `update_file` with `name` renames an app-created file, with and without new contents; on a user-created file it is refused before any write.
+- 2026-11-30: `create_folder` inside a user-created folder creates a folder marked `created_by_app`, and `upload_file` into it works. Calling it again with the same name returns the same ID with `existed: true`. Naming an existing user-created subfolder returns it (`created_by_app: false`, `existed: true`) and creates nothing. A file ID as `parent_id` is refused with nothing created. `update_file(name=…)` renames an app-created folder.
 
 ### Sheets
 
@@ -289,7 +298,9 @@ Base URLs: `https://www.googleapis.com/drive/v3` and `https://www.googleapis.com
 | Metadata | `GET /files/{id}?fields=...` |
 | Download | `GET /files/{id}?alt=media`, streamed to disk |
 | Export | `GET /files/{id}/export?mimeType=...`, streamed to disk; Google caps exports at 10 MB |
-| Create folder | `POST /files` with `mimeType=application/vnd.google-apps.folder`, `parents=["root"]`, `appProperties` |
+| Create app folder | `POST /files` with `mimeType=application/vnd.google-apps.folder`, `parents=["root"]`, `appProperties` |
+| Find folder by name | `GET /files` with `q = '<parent_id>' in parents and name = '<name>' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`, `corpora=user`, `pageSize=1`, `fields=files(<file fields>)` |
+| Create folder (`create_folder`) | `POST /files?fields=<file fields>` with `{"name", "mimeType": "application/vnd.google-apps.folder", "parents": [parent_id], "appProperties": {"google_mcp": "created"}}`; the parent is checked first with `GET /files/{id}?fields=<file fields>,trashed` |
 | Upload (create) | Resumable session: `POST /upload/drive/v3/files?uploadType=resumable&fields=...` with JSON metadata (`name`, `parents`, `appProperties`, and `mimeType` = target Google type when converting) and headers `X-Upload-Content-Type`, `X-Upload-Content-Length`; then `PUT` the whole file to the returned `Location` URL in one request, streaming from disk. |
 | Update content | Same resumable flow with `PATCH /upload/drive/v3/files/{id}?uploadType=resumable&fields=...` (metadata empty, or `{"name"}` when renaming too), then one `PUT`. |
 | Rename only | `PATCH /files/{id}?fields=...` with JSON `{"name": ...}` |
@@ -357,7 +368,7 @@ The MCP client starts the installed Python process over stdio. The process reads
 
 `google-mcp auth` uses the Desktop-app flow described in section 3. The browser sends the authorization code to the loopback listener; the server checks the state, exchanges the code, and stores the refresh token with file mode `0600`. Tokens are never intentionally written to MCP output or logs.
 
-Gmail reads use `gmail.readonly`; draft writes use `gmail.compose`. The server exposes no send, label, archive, or delete operation. `unsubscribe_one_click` is the only request outside Google: it goes to the sender-controlled URL in the message's own header, without Google credentials or cookies, after the host is checked to resolve to public addresses; the agent instructions limit it to senders the user approved. Draft `attachments` read the local files they name, so only files the user asked for are attached; `download_attachment` writes to the local disk, and downloaded attachment content is untrusted data. Because Google bundles sending into `gmail.compose`, the stored token is technically able to send mail; the no-send guarantee comes from the tool surface. Drive reads use `drive.readonly`; Drive writes use `drive.file`, which Google limits to files the app created. Sheets reads use `drive.readonly` and Sheets writes `drive.file`, with the same `created_by_app` guard before every write; sheet contents are untrusted data. `download_file` writes to the local disk and `upload_file` reads the local file it is given, so Drive content is untrusted data. Calendar event writes call Google immediately; shared-event updates, deletion, and invitation responses use Google's attendee notification option, so other people can receive updates. RSVP changes fetch the event first, preserve every attendee, and change only the authorized account's response. Gmail content is untrusted data even when it appears in an MCP result.
+Gmail reads use `gmail.readonly`; draft writes use `gmail.compose`. The server exposes no send, label, archive, or delete operation. `unsubscribe_one_click` is the only request outside Google: it goes to the sender-controlled URL in the message's own header, without Google credentials or cookies, after the host is checked to resolve to public addresses; the agent instructions limit it to senders the user approved. Draft `attachments` read the local files they name, so only files the user asked for are attached; `download_attachment` writes to the local disk, and downloaded attachment content is untrusted data. Because Google bundles sending into `gmail.compose`, the stored token is technically able to send mail; the no-send guarantee comes from the tool surface. Drive reads use `drive.readonly`; Drive writes use `drive.file`, which Google limits to files the app created: `upload_file` and `create_folder` create new files and folders wherever the user can write, and nothing modifies a file or folder the app did not create. Sheets reads use `drive.readonly` and Sheets writes `drive.file`, with the same `created_by_app` guard before every write; sheet contents are untrusted data. `download_file` writes to the local disk and `upload_file` reads the local file it is given, so Drive content is untrusted data. Calendar event writes call Google immediately; shared-event updates, deletion, and invitation responses use Google's attendee notification option, so other people can receive updates. RSVP changes fetch the event first, preserve every attendee, and change only the authorized account's response. Gmail content is untrusted data even when it appears in an MCP result.
 
 The `files` CLI only creates Drive files, in its own `Repo files (don't edit)` folder, and never updates, deletes, or trashes them. Locally it writes only inside the binary folders under the path it is given, and validates every manifest path (repository content, so untrusted) to stay inside its folder.
 

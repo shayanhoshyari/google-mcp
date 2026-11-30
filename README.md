@@ -10,14 +10,14 @@ What it can change:
 - **Gmail** messages are read-only. Drafts can be created and edited, as plain text or formatted from Markdown, with attachments, but are never sent; you send them from Gmail. Google has no drafts-only permission, so the authorization technically allows sending, but no tool does it.
 - **Unsubscribe**: one-click unsubscribe from mailing lists that support it sends a request to the sender's server, the only request that does not go to Google.
 - **Calendar** tools create, update, delete, and RSVP to events. Changes to shared events and RSVPs can notify other people.
-- **Drive** reads cover your whole Drive; uploads, updates, and renames only touch files this app created.
+- **Drive** reads cover your whole Drive; uploads and new folders go wherever you can write, and updates and renames only touch files this app created.
 - **Sheets** cells can be read in any spreadsheet you can see, and written only in spreadsheets this app created (for example an `.xlsx` uploaded with conversion).
 
 ## Tools
 
 - Gmail: `list_emails`, `read_email`, `read_thread`, `download_attachment`, `list_senders`, `unsubscribe_one_click`, `list_drafts`, `read_draft`, `create_draft`, `update_draft`
 - Calendar: `list_calendars`, `list_events`, `get_event`, `create_event`, `update_event`, `delete_event`, `respond_to_event`
-- Drive: `search_files`, `get_file`, `download_file`, `upload_file`, `update_file`
+- Drive: `search_files`, `get_file`, `download_file`, `upload_file`, `create_folder`, `update_file`
 - Sheets: `get_spreadsheet`, `read_range`, `write_range`
 
 ## Binary sync CLI

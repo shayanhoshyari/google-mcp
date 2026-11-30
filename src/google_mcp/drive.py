@@ -339,6 +339,79 @@ def upload_file(
     return _file(created)
 
 
+MAX_FOLDER_NAME = 255
+
+
+def _folder_name(name: str) -> str:
+    """Validate a new folder name: trimmed, non-empty, at most 255 characters, no control characters."""
+    value = require_text(name, "name")
+    if len(value) > MAX_FOLDER_NAME:
+        raise ValueError(f"name must be at most {MAX_FOLDER_NAME} characters")
+    if any(ord(char) < 32 or ord(char) == 127 for char in value):
+        raise ValueError("name must not contain control characters")
+    return value
+
+
+def _query_literal(value: str) -> str:
+    """Escape a value for a single-quoted Drive query string."""
+    return value.replace("\\", "\\\\").replace("'", "\\'")
+
+
+def _require_folder(folder_id: str) -> None:
+    """Refuse, before any write, a parent that is a shortcut, not a folder, or trashed."""
+    with _mapped():
+        meta = request("GET", _file_url(folder_id), params={"fields": f"{FILE_FIELDS},trashed"})
+    display = meta.get("name") or folder_id
+    mime_type = meta.get("mimeType")
+    if mime_type == SHORTCUT_MIME:
+        details = meta.get("shortcutDetails")
+        target_id = details.get("targetId") if isinstance(details, dict) else None
+        raise ValueError(
+            f"'{display}' is a shortcut; use its target as parent_id instead (shortcut_target_id {target_id})"
+        )
+    if mime_type != FOLDER_MIME:
+        raise ValueError(f"'{display}' is not a folder")
+    if meta.get("trashed"):
+        raise ValueError(f"'{display}' is in the trash")
+
+
+def create_folder(name: str, parent_id: str | None = None) -> dict[str, Any]:
+    """Find or create a folder by name inside a parent folder, by default the Agent uploads (don't edit) folder."""
+    folder_name = _folder_name(name)
+    if parent_id is not None:
+        parent = require_text(parent_id, "parent_id")
+        _require_folder(parent)
+    else:
+        with _mapped(write=True):
+            parent = _default_folder()
+    query = (
+        f"'{_query_literal(parent)}' in parents and name = '{_query_literal(folder_name)}' "
+        f"and mimeType = '{FOLDER_MIME}' and trashed = false"
+    )
+    with _mapped():
+        found = request(
+            "GET",
+            f"{BASE_URL}/files",
+            params={"q": query, "corpora": "user", "pageSize": 1, "fields": f"files({FILE_FIELDS})"},
+        )
+    files = found.get("files")
+    if isinstance(files, list) and files and isinstance(files[0], dict):
+        return {**_file(files[0]), "existed": True}
+    with _mapped(write=True):
+        created = request(
+            "POST",
+            f"{BASE_URL}/files",
+            params={"fields": FILE_FIELDS},
+            json_body={
+                "name": folder_name,
+                "mimeType": FOLDER_MIME,
+                "parents": [parent],
+                "appProperties": {MARKER_KEY: CREATED_MARKER},
+            },
+        )
+    return {**_file(created), "existed": False}
+
+
 def require_app_file(file_id: str) -> dict[str, Any]:
     """Return a file's raw metadata, refusing before any write a file the app did not create."""
     current = _metadata(file_id)

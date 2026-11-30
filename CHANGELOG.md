@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.0 - 2026-11-30
+
+- New Drive tool `create_folder(name, parent_id?)`: finds a folder of that name in the parent or creates one (marked `created_by_app`), returning `existed`. The parent defaults to `Agent uploads (don't edit)`; a shortcut, non-folder, or trashed parent is refused before any write. No new scopes.
+
 ## 0.8.0 - 2026-11-29
 
 - `create_draft` and `update_draft` take `body_format: "markdown"`: the draft gets an HTML part rendered from the Markdown (bold, links, lists, headings) next to the Markdown source as plain text. Raw HTML in the Markdown shows as text. Default stays plain text. No new scopes.

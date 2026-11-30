@@ -451,6 +451,24 @@ TOOLS = [
         },
     ),
     Tool(
+        name="create_folder",
+        description=(
+            "Find or create a Drive folder by name inside a parent folder. If the parent already has a folder "
+            "with exactly that name, returns it with existed=true and creates nothing; otherwise creates it "
+            '(created_by_app true) with existed=false. Defaults to the app-created "Agent uploads (don\'t edit)" '
+            "folder; parent_id can be any folder the user can write to. One level per call: a / in the name "
+            "does not nest. Upload into it with upload_file(folder_id=<id>)."
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "description": "Folder name, at most 255 characters"},
+                "parent_id": {"type": "string", "description": "Parent folder ID; defaults to Agent uploads"},
+            },
+            "required": ["name"],
+        },
+    ),
+    Tool(
         name="get_spreadsheet",
         description=(
             "Get a Google Sheet's title, link, created_by_app, time zone, and each tab's title, sheet_id, index, "
@@ -651,6 +669,8 @@ def create_server() -> Server:
                 )
             if name == "update_file":
                 return _json(drive.update_file(arguments["file_id"], arguments.get("path"), arguments.get("name")))
+            if name == "create_folder":
+                return _json(drive.create_folder(arguments["name"], arguments.get("parent_id")))
             if name == "get_spreadsheet":
                 return _json(sheets.get_spreadsheet(arguments["spreadsheet_id"]))
             if name == "read_range":
