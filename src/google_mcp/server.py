@@ -41,6 +41,14 @@ ADDRESSES = {
     "description": "Email addresses, such as Alice <alice@example.com> or bob@example.com",
 }
 NEVER_SENDS = "The MCP never sends mail; the user reviews and sends the draft from Gmail."
+BODY_FORMAT = {
+    "type": "string",
+    "enum": ["text", "markdown"],
+    "description": (
+        "text (default) or markdown: bold, italic, [label](url) links, lists, headings, inline code; "
+        "a newline is a line break and raw HTML shows as text"
+    ),
+}
 ATTACHMENT_PATHS = {
     "type": "array",
     "items": {"type": "string"},
@@ -196,7 +204,8 @@ TOOLS = [
     Tool(
         name="create_draft",
         description=(
-            "Create a plain-text Gmail draft, optionally attaching local files (25 MB total; this reads the "
+            "Create a Gmail draft, plain text or formatted from Markdown (body_format), optionally attaching "
+            "local files (25 MB total; this reads the "
             "given local files). With reply_to_message_id, the draft is threaded as a reply; "
             "subject defaults to Re: <original> and to defaults to the original Reply-To or sender "
             f"(or the original recipients when replying to the user's own message). {NEVER_SENDS}"
@@ -204,7 +213,8 @@ TOOLS = [
         inputSchema={
             "type": "object",
             "properties": {
-                "body": {"type": "string", "description": "Plain-text body"},
+                "body": {"type": "string", "description": "Body, plain text or Markdown per body_format"},
+                "body_format": BODY_FORMAT,
                 "to": {**ADDRESSES, "description": "Recipients; required unless replying"},
                 "subject": {"type": "string"},
                 "cc": ADDRESSES,
@@ -220,14 +230,16 @@ TOOLS = [
         description=(
             "Change only the supplied fields of one Gmail draft; omitted fields are kept and an empty list "
             "clears a recipient field. Existing attachments are kept; a new file with the same name replaces one. "
-            "The draft is rewritten as plain text, so formatting from Gmail (bold, links) is lost and inline "
+            "The whole message is rewritten: it is formatted only when a Markdown body is supplied "
+            "(body_format markdown), otherwise plain text, so other formatting is lost and inline "
             f"images become regular attachments. The draft gets a new message_id. {NEVER_SENDS}"
         ),
         inputSchema={
             "type": "object",
             "properties": {
                 "draft_id": {"type": "string", "description": "Draft ID from list_drafts or create_draft"},
-                "body": {"type": "string", "description": "New plain-text body"},
+                "body": {"type": "string", "description": "New body, plain text or Markdown per body_format"},
+                "body_format": {**BODY_FORMAT, "description": f"{BODY_FORMAT['description']}; needs body"},
                 "to": ADDRESSES,
                 "subject": {"type": "string"},
                 "cc": ADDRESSES,
@@ -542,6 +554,7 @@ def create_server() -> Server:
                 return _json(
                     gmail.create_draft(
                         body=arguments["body"],
+                        body_format=arguments.get("body_format"),
                         to=arguments.get("to"),
                         subject=arguments.get("subject"),
                         cc=arguments.get("cc"),
@@ -557,6 +570,7 @@ def create_server() -> Server:
                         to=arguments.get("to"),
                         subject=arguments.get("subject"),
                         body=arguments.get("body"),
+                        body_format=arguments.get("body_format"),
                         cc=arguments.get("cc"),
                         bcc=arguments.get("bcc"),
                         attachments=arguments.get("attachments"),

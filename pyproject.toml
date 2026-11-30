@@ -1,9 +1,10 @@
 [project]
 name = "xiaoverse-google-mcp"
-version = "0.7.0"
+version = "0.8.0"
 description = "Local MCP server for personal Gmail, Google Calendar, Google Drive, and Google Sheets access"
 requires-python = ">=3.13"
 dependencies = [
+    "markdown-it-py>=3.0.0,<5",
     "mcp>=1.0.0,<2.0.0",
     "requests>=2.31.0",
 ]

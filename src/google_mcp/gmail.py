@@ -21,6 +21,7 @@ from typing import Any, cast, override
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 import requests
+from markdown_it import MarkdownIt
 
 from google_mcp import auth, local_files
 from google_mcp.auth import account_email
@@ -35,6 +36,9 @@ MAX_DRAFT_BYTES = 25 * 1024 * 1024  # Gmail's sending limit
 SCOPE_REASONS = {"ACCESS_TOKEN_SCOPE_INSUFFICIENT", "insufficientPermissions"}
 DRAFTS_NOT_AUTHORIZED = "Gmail draft access is not authorized yet; run `google-mcp auth`."
 DRAFT_NOT_FOUND = "Draft not found."
+BODY_FORMATS = ("text", "markdown")
+# Default preset: raw HTML off, so HTML in the Markdown is shown as text. A newline is a line break, as in email.
+_MARKDOWN = MarkdownIt("default", {"breaks": True})
 
 METADATA_HEADERS = ["From", "To", "Subject", "Date", "List-Unsubscribe", "List-Unsubscribe-Post"]
 ONE_CLICK = "list-unsubscribe=one-click"
@@ -610,14 +614,31 @@ def _local_attachments(paths: list[str] | None) -> list[_File]:
     return files
 
 
-def _raw_message(headers: dict[str, str | None], body: str, attachments: list[_File]) -> bytes:
-    """Build a plain-text RFC 2822 message with attachments; the header policy rejects CR/LF in values."""
+def _body_format(value: str | None) -> str:
+    if value is None:
+        return "text"
+    if value not in BODY_FORMATS:
+        raise ValueError(f"body_format must be one of: {', '.join(BODY_FORMATS)}")
+    return value
+
+
+def _html(body: str, body_format: str) -> str | None:
+    """The HTML part for a Markdown body; None for plain text."""
+    return str(_MARKDOWN.render(body)) if body_format == "markdown" else None
+
+
+def _raw_message(headers: dict[str, str | None], body: str, html: str | None, attachments: list[_File]) -> bytes:
+    """Build an RFC 2822 message: the text body, an HTML alternative when given, then attachments.
+
+    The header policy rejects CR/LF in values."""
     message = EmailMessage()
     for name in ("From", "Reply-To", "To", "Cc", "Bcc", "Subject", "In-Reply-To", "References"):
         value = headers.get(name)
         if value:
             message[name] = value
     message.set_content(body)
+    if html is not None:
+        message.add_alternative(html, subtype="html")
     for item in attachments:
         maintype, _, subtype = item.mime_type.partition("/")
         if item.mime_type == "message/rfc822":
@@ -735,12 +756,14 @@ def _reply_headers(message_id: str) -> tuple[dict[str, str], str | None]:
 def _save(
     headers: dict[str, str | None],
     body: str,
+    body_format: str,
     attachments: list[_File],
     thread_id: str | None,
     draft_id: str | None = None,
 ) -> dict[str, Any]:
     """Create a draft, or replace the whole message of an existing one, through the media upload endpoint."""
-    total = len(body.encode()) + sum(len(item.data) for item in attachments)
+    html = _html(body, body_format)
+    total = len(body.encode()) + len((html or "").encode()) + sum(len(item.data) for item in attachments)
     if total > MAX_DRAFT_BYTES:
         raise ValueError(
             f"Draft would be {total / (1024 * 1024):.1f} MB; Gmail's limit is {MAX_DRAFT_BYTES // (1024 * 1024)} MB"
@@ -755,7 +778,7 @@ def _save(
             "PUT" if draft_id is not None else "POST",
             url,
             metadata=metadata,
-            media=_raw_message(headers, body, attachments),
+            media=_raw_message(headers, body, html, attachments),
             media_type="message/rfc822",
         )
     saved_id = saved.get("id")
@@ -767,6 +790,7 @@ def _save(
 def create_draft(
     *,
     body: str,
+    body_format: str | None = None,
     to: list[str] | None = None,
     subject: str | None = None,
     cc: list[str] | None = None,
@@ -774,9 +798,10 @@ def create_draft(
     reply_to_message_id: str | None = None,
     attachments: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Create a plain-text draft with optional local-file attachments, optionally threaded as a reply. Never sends."""
+    """Create a plain-text or Markdown-formatted draft with optional attachments, optionally a reply. Never sends."""
     if not isinstance(body, str):
         raise ValueError("body must be a string")
+    body_format = _body_format(body_format)
     files = _local_attachments(attachments)
     headers: dict[str, str | None] = {}
     thread_id = None
@@ -791,7 +816,7 @@ def create_draft(
         headers["Subject"] = subject
     headers["Cc"] = _addresses(cc, "cc")
     headers["Bcc"] = _addresses(bcc, "bcc")
-    return _save(headers, body, files, thread_id)
+    return _save(headers, body, body_format, files, thread_id)
 
 
 def update_draft(
@@ -800,17 +825,23 @@ def update_draft(
     to: list[str] | None = None,
     subject: str | None = None,
     body: str | None = None,
+    body_format: str | None = None,
     cc: list[str] | None = None,
     bcc: list[str] | None = None,
     attachments: list[str] | None = None,
     remove_attachments: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Change supplied fields of one draft, rewriting it as plain text and keeping its attachments. Never sends."""
+    """Change supplied fields of one draft, rewriting the whole message and keeping its attachments. Never sends.
+
+    The draft is formatted only when a Markdown body is supplied; otherwise it becomes plain text."""
     draft_id = require_text(draft_id, "draft_id")
     if all(value is None for value in (to, subject, body, cc, bcc)) and not attachments and not remove_attachments:
         raise ValueError("Supply at least one of to, subject, body, cc, bcc, attachments, remove_attachments")
     if body is not None and not isinstance(body, str):
         raise ValueError("body must be a string")
+    if body_format is not None and body is None:
+        raise ValueError("body_format applies to a supplied body; pass body too")
+    body_format = _body_format(body_format)
     added = _local_attachments(attachments)
     removed = set(_names(remove_attachments, "remove_attachments"))
     current = _get_draft(draft_id)
@@ -851,4 +882,4 @@ def update_draft(
     if subject is not None:
         headers["Subject"] = subject
     thread_id = message.get("threadId")
-    return _save(headers, body, kept + added, thread_id if isinstance(thread_id, str) else None, draft_id)
+    return _save(headers, body, body_format, kept + added, thread_id if isinstance(thread_id, str) else None, draft_id)

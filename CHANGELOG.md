@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.0 - 2026-11-29
+
+- `create_draft` and `update_draft` take `body_format: "markdown"`: the draft gets an HTML part rendered from the Markdown (bold, links, lists, headings) next to the Markdown source as plain text. Raw HTML in the Markdown shows as text. Default stays plain text. No new scopes.
+
 ## 0.7.0 - 2026-11-29
 
 - New Sheets tools: `get_spreadsheet` (tabs and grid sizes), `read_range` (as shown, formulas, or raw values; 10,000-cell cap) on any Sheet the user can see, and `write_range` (as if typed, so formulas and dates work) on Sheets the app created. A write past a tab's grid adds the rows or columns first. No new scopes; enable the Google Sheets API in the Cloud project once.
